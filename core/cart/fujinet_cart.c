@@ -738,16 +738,23 @@ bool a52_fujinet_powered(const a52_fujinet_t *c)
     the console's side
 -------------------------------------------------*/
 
+/* The pages a read of the window gets now. */
+static void window_pages(const a52_view_t *v, const uint8_t *pages[A52MAP_PAGES])
+{
+    for (unsigned idx = 0; idx < A52MAP_PAGES; idx++)
+        pages[idx] = a52map_page(v, idx);
+}
+
 /* One committed access, after the byte has been served. */
 static void access_cycle(a52_fujinet_t *c, uint32_t off)
 {
     a52_view_t *v = c->view;
-    const uint8_t *before[A52MAP_PAGES];
+    const uint8_t *before[A52MAP_PAGES], *after[A52MAP_PAGES];
     int ev;
 
     if (!(v->hot & (1u << (off >> 11))))
         return;
-    memcpy(before, v->page, sizeof before);
+    window_pages(v, before);
     ev = a52_commit(v, off);
     switch (ev) {
     case A52_EV_MAILBOX:
@@ -766,7 +773,8 @@ static void access_cycle(a52_fujinet_t *c, uint32_t off)
         break;
     }
     default:
-        if (memcmp(before, v->page, sizeof before) != 0)
+        window_pages(v, after);
+        if (memcmp(before, after, sizeof before) != 0)
             bump(c);
         break;
     }
@@ -811,7 +819,7 @@ void a52_fujinet_copy_window(a52_fujinet_t *c, uint8_t dst[0x8000])
     }
     drain_pokes(c);
     for (unsigned i = 0; i < A52MAP_PAGES; i++)
-        memcpy(dst + i * A52MAP_PAGE, c->view->page[i], A52MAP_PAGE);
+        memcpy(dst + i * A52MAP_PAGE, a52map_page(c->view, i), A52MAP_PAGE);
 }
 
 void a52_fujinet_frame(a52_fujinet_t *c)
@@ -891,6 +899,6 @@ void a52_fujinet_view_poke(a52_fujinet_t *c, uint32_t offset, uint8_t data)
 
     if (!c || !c->powered || offset >= A52MAP_WINDOW)
         return;
-    p = (uint8_t *)c->view->page[(offset >> 11) & 15u];
+    p = (uint8_t *)a52map_page(c->view, offset >> 11);
     p[offset & (A52MAP_PAGE - 1u)] = data;
 }
