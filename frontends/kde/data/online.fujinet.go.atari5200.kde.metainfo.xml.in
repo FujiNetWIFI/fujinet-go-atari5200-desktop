@@ -75,7 +75,17 @@
          it cannot disagree with the tree; past releases are literal and go
          above it as they are made. The release job checks that this first
          entry is still a template. -->
-    <release version="@PROJECT_VERSION@" date="2026-11-20">
+    <release version="@PROJECT_VERSION@" date="2026-12-02">
+      <description>
+        <p>
+          Network games run at full speed over the internet: the embedded FujiNet now sends each small TCP write at once instead of holding it for the previous one's acknowledgement (Nagle off, fujinet-firmware #2568).
+        </p>
+        <p>
+          The cartridge follows the current 5200 cart firmware: Super Cart and Bounty Bob banks switch in one or two stores (#2563), and the built-in CONFIG is the one real carts carry, which turns the controller pots on at start-up.
+        </p>
+      </description>
+    </release>
+    <release version="0.4.2" date="2026-11-20">
       <description>
         <p>
           Build fix: the Flatpak builds fetched a firmware commit that was no longer on any branch; the embedded FujiNet is now pinned to the merged commit on fujinet-firmware master. No change in behaviour.
