@@ -346,8 +346,8 @@ KDE apps on the computer.
 
 <!-- only: macos -->
 
-On a Mac this window is called **Settings** (in the app menu), and its
-pages are tabs.
+On a Mac this window is called **Settings** (in the app menu), and has a
+pane for each page, picked in its toolbar.
 
 <!-- end -->
 

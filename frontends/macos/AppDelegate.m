@@ -600,6 +600,7 @@ static NSString *str(const char *s)
     const int i = a52session_pref_find("aspect");
     if (i >= 0) a52session_pref_set_choice(_session, i, a52session_pref_get_choice(_session, i) == 0 ? 1 : 0);
     [self applyView];
+    [_settings refreshRows];
 }
 
 - (void)toggleSmooth:(id)sender
@@ -607,6 +608,7 @@ static NSString *str(const char *s)
     (void)sender;
     a52session_set_int(_session, "smooth", !a52session_get_int(_session, "smooth", 0));
     [self applyView];
+    [_settings refreshRows];
 }
 
 - (void)toggleFullScreen:(id)sender
@@ -631,25 +633,26 @@ static NSString *str(const char *s)
     (void)sender;
     if (!_settings) {
         __weak A52AppDelegate *weakSelf = self;
-        _settings = [[A52SettingsWindow alloc] initWithSession:_session
-            onLive:^{ [weakSelf applyView]; }
-            onClosed:^(int applied) {
-                A52AppDelegate *me = weakSelf;
-                if (!me) return;
-                [me applyView];
-                [me->_controllers refresh];
-                if (applied == A52_APPLY_POWER) [me say:@"Power cycled with the new configuration"];
-                else if (applied == A52_APPLY_RESTART) [me say:@"Restarted with the new options"];
-                [me updateStatus];
-            }];
-        /* the Input page: Open Controllers, and a gamepad's controller or Reset Controls changed */
-        _settings.openControllers = ^{
+        _settings = [[A52SettingsWindow alloc] initWithSession:_session];
+        _settings.onLive = ^{ [weakSelf applyView]; };
+        _settings.onClosed = ^(int applied) {
             A52AppDelegate *me = weakSelf;
-            if (me) [me->_controllers show];
+            if (!me) return;
+            [me applyView];
+            [me->_controllers refresh];
+            if (applied == A52_APPLY_POWER) [me say:@"Power cycled with the new configuration"];
+            else if (applied == A52_APPLY_RESTART) [me say:@"Restarted with the new options"];
+            [me updateStatus];
         };
-        _settings.controlsChanged = ^{
+        _settings.onInput = ^{
             A52AppDelegate *me = weakSelf;
             if (me) [me->_controllers refresh];
+        };
+        _settings.onControls = ^(BOOL open) {
+            A52AppDelegate *me = weakSelf;
+            if (!me) return;
+            if (open) [me->_controllers show];
+            else [me->_controllers refresh];
         };
     }
     [_settings show];

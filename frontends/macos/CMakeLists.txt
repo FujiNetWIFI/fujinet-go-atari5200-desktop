@@ -31,8 +31,12 @@ add_executable(fujinet-go-atari5200-macos MACOSX_BUNDLE
   BiosImport.m
   DisplayView.m
   KeyForward.m
-  help/HelpWindow.m
   SettingsWindow.m
+  settings/SettingsForm.m
+  settings/SettingsPanes.m
+  settings/SettingsShell.m
+  settings/SettingsTable.m
+  help/HelpWindow.m
   controllers/ControllersWindow.m
   debugger/DebuggerWindow.m
   "${A52_ICNS}"
@@ -90,3 +94,23 @@ if(TARGET fujinet-runtime)
     COMMENT "Packing the FujiNet runtime into the bundle"
     VERBATIM)
 endif()
+
+# The Settings window's panes: nothing cut off or overlapping. It leaves a
+# picture of each in settings-pictures, which CI uploads.
+add_executable(settings_test
+  settings_test.m
+  SettingsWindow.m
+  BiosImport.m
+  settings/SettingsChecks.m
+  settings/SettingsForm.m
+  settings/SettingsPanes.m
+  settings/SettingsShell.m
+  settings/SettingsTable.m
+  help/HelpWindow.m
+)
+target_link_libraries(settings_test PRIVATE a52_session "-framework Cocoa"
+  "-framework UniformTypeIdentifiers")
+target_include_directories(settings_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(settings_test PRIVATE -Wall -Wextra -fobjc-arc)
+add_test(NAME settings COMMAND settings_test "${CMAKE_BINARY_DIR}/settings-pictures")
+set_tests_properties(settings PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)

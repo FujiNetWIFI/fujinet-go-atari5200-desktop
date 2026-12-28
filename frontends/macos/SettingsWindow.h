@@ -1,27 +1,18 @@
 /*
- * The Settings window, built from the session's preference table
- * (a52session_pref) like the other frontends' Preferences.
+ * A52SettingsWindow -- the Settings window: Video, Audio, Input, BIOS and
+ * FujiNet. A toolbar picks the pane, and the window is as tall as it.
+ * SettingsWindow.m says when each setting applies; the panes are made from
+ * a52session_pref's table.
  *
  * Copyright (C) 2026 Thomas Cherryhomes
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #pragma once
 
-#import <Cocoa/Cocoa.h>
+#import "settings/SettingsTable.h"
 
 #include "a52session.h"
 
-@interface A52SettingsWindow : NSObject <NSWindowDelegate, NSTextFieldDelegate, NSTabViewDelegate>
-/* onLive runs after each live change (the view follows); onClosed when the
- * window closes, with the a52_apply that applying the rest needed. */
-- (instancetype)initWithSession:(a52session *)session
-                         onLive:(void (^)(void))onLive
-                       onClosed:(void (^)(int applied))onClosed;
-- (void)show;
-/* Runs from the Input page's Open Controllers button (the app shows the
- * Controllers window). */
-@property (nonatomic, copy) void (^openControllers)(void);
-/* Runs after the Input page changed a gamepad's controller or put the default
- * controls back (the Controllers window reads them again). */
-@property (nonatomic, copy) void (^controlsChanged)(void);
+@interface A52SettingsWindow : FujiSettingsTable
+- (instancetype)initWithSession:(a52session *)session;
 @end
