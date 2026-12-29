@@ -75,7 +75,14 @@
          it cannot disagree with the tree; past releases are literal and go
          above it as they are made. The release job checks that this first
          entry is still a template. -->
-    <release version="@PROJECT_VERSION@" date="2026-12-02">
+    <release version="@PROJECT_VERSION@" date="2026-12-28">
+      <description>
+        <p>
+          macOS: the Settings window is laid out again, with Video, Audio, Input, BIOS and FujiNet panes chosen from its toolbar.
+        </p>
+      </description>
+    </release>
+    <release version="0.4.3" date="2026-12-02">
       <description>
         <p>
           Network games run at full speed over the internet: the embedded FujiNet now sends each small TCP write at once instead of holding it for the previous one's acknowledgement (Nagle off, fujinet-firmware #2568).
