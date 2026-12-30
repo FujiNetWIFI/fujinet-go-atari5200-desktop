@@ -75,7 +75,17 @@
          it cannot disagree with the tree; past releases are literal and go
          above it as they are made. The release job checks that this first
          entry is still a template. -->
-    <release version="@PROJECT_VERSION@" date="2026-12-28">
+    <release version="@PROJECT_VERSION@" date="2026-12-30">
+      <description>
+        <p>
+          Super Breakout's paddle no longer drifts: the controllers' pots now read as unplugged while a game has them turned off, as on the console.
+        </p>
+        <p>
+          Network play: the FujiNet cartridge now answers within the frame, as a real one does, instead of at the next.
+        </p>
+      </description>
+    </release>
+    <release version="0.4.4" date="2026-12-28">
       <description>
         <p>
           macOS: the Settings window is laid out again, with Video, Audio, Input, BIOS and FujiNet panes chosen from its toolbar.
