@@ -6,6 +6,56 @@
 
 static int kbcode(a52session *s) { return test_peek(s, 0xE809); }   /* POKEY KBCODE */
 
+/* A cartridge that reads POT0 with the controllers' pots off (CONSOL bit 2
+   clear), then on, over and over: to $1000 and $1001, counting at $1002. */
+static void write_pot_cart(const char *path)
+{
+    static const uint8_t code[] = {
+        0x78, 0xD8, 0xA9, 0x00, 0x8D, 0x0E, 0xD4,       /* sei, cld, NMIs off */
+        0xA9, 0x03, 0x8D, 0x0F, 0xE8,                   /* SKCTL: slow pots */
+        0xA9, 0x00, 0x8D, 0x1F, 0xC0, 0x20, 0x2E, 0x40, /* $400C: pots off, scan */
+        0xAD, 0x00, 0xE8, 0x8D, 0x00, 0x10,
+        0xA9, 0x04, 0x8D, 0x1F, 0xC0, 0x20, 0x2E, 0x40, /* pots on, scan */
+        0xAD, 0x00, 0xE8, 0x8D, 0x01, 0x10,
+        0xEE, 0x02, 0x10, 0x4C, 0x0C, 0x40,
+        0x8D, 0x0B, 0xE8, 0xA2, 0x03,                   /* $402E: POTGO, three frames */
+        0xAD, 0x0B, 0xD4, 0xD0, 0xFB, 0xAD, 0x0B, 0xD4, 0xF0, 0xFB,
+        0xCA, 0xD0, 0xF3, 0x60,
+    };
+    static uint8_t img[0x8000];
+    FILE *fp = fopen(path, "wb");
+
+    CHECK(fp, "write %s", path);
+    memcpy(img, code, sizeof code);
+    img[0x7FFD] = 0xFF;                                 /* no title screen */
+    img[0x7FFE] = 0x00;
+    img[0x7FFF] = 0x40;
+    CHECK(fwrite(img, 1, sizeof img, fp) == sizeof img, "write cart");
+    fclose(fp);
+}
+
+static void pots_off_test(void)
+{
+    char dir[512], path[600];
+    a52session *s = test_session("pots");
+    int n;
+
+    CHECK(s, "session");
+    test_tmpdir(dir, sizeof dir, "potcart");
+    snprintf(path, sizeof path, "%s/pots.a52", dir);
+    write_pot_cart(path);
+    test_start_cart(s, 0, path);
+    a52session_stick_set(s, 0, -60, 0);
+    CHECK(test_wait_frames(s, 60), "runs");
+    n = test_peek(s, 0x1002);
+    CHECK(test_wait_frames(s, 30), "runs");
+    CHECK(test_peek(s, 0x1002) != n, "the cartridge runs");
+    CHECK(test_peek(s, 0x1000) == 228, "pots off: %d", test_peek(s, 0x1000));
+    CHECK(test_peek(s, 0x1001) == 114 - 60 * 106 / 127, "pots on: %d", test_peek(s, 0x1001));
+    a52session_stop(s);
+    a52session_free(s);
+}
+
 int main(void)
 {
     a52session *s = test_session("input");
@@ -137,6 +187,7 @@ int main(void)
 
     a52session_stop(s);
     a52session_free(s);
+    pots_off_test();
     puts("input: ok");
     return 0;
 }

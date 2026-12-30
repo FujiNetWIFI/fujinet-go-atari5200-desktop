@@ -1,0 +1,31 @@
+From: Thomas Cherryhomes <thom.cherryhomes@gmail.com>
+Subject: [PATCH] 5200: the controllers' pots read 228 while CONSOL turns them off
+
+CONSOL ($C01F) bit 2 turns the pots on. Off, they never charge, as with
+nothing plugged in: Super Breakout looks for that to tell a stick from a
+trackball.
+---
+diff --git a/src/pokey.c b/src/pokey.c
+--- a/src/pokey.c
++++ b/src/pokey.c
+@@ -105,6 +105,8 @@ void POKEY_SetRandomCounter(ULONG value)
+ 	random_scanline_counter = value;
+ }
+ 
++extern UBYTE consol_mask;	/* gtia.c */
++
+ UBYTE POKEY_GetByte(UWORD addr, int no_side_effects)
+ {
+ 	UBYTE byte = 0xff;
+@@ -116,6 +118,11 @@ UBYTE POKEY_GetByte(UWORD addr, int no_side_effects)
+ 	addr &= 0x0f;
+ 	if (addr < 8) {
+ 		byte = POKEY_POT_input[addr];
++		/* The 5200 turns its controllers' pots on with CONSOL bit 2. Off, they
++		 * never charge: Super Breakout looks for that to tell a stick from a
++		 * trackball. (consol_mask is the complement of what was written.) */
++		if (Atari800_machine_type == Atari800_MACHINE_5200 && (consol_mask & 0x04))
++			byte = 228;
+ 		if (byte <= pot_scanline)
+ 			return byte;
+ 		return pot_scanline;
