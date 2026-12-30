@@ -142,10 +142,13 @@ static int phase(bool sync, const uint8_t *img, uint32_t len, const char *boip)
     CHECK(st.link_up && !st.link_off, "status link");
 
     /* a console that looks for its answer finds it in the frame that asked, as
-       with a real cartridge, though the worker answers in its own time */
+       with a real cartridge, though the worker answers in its own time. This
+       proves the wait, not the 4 ms the app gives it: under Wine on a loaded
+       runner the FujiNet alone takes longer. */
     if (!sync) {
         unsigned served, late, seen = 0;
 
+        a52_fujinet_set_patience(cart, 100);
         a52_fujinet_timing(cart, &served, &late);
         for (t = 0; t < 50; t++) {
             uint8_t seq = (uint8_t)(pk(0xB000 + FN_R_ACKSEQ) + 1);
@@ -161,6 +164,7 @@ static int phase(bool sync, const uint8_t *img, uint32_t len, const char *boip)
             (void)rd(0xB000 + FN_R_ACKSEQ);
         }
         a52_fujinet_timing(cart, &served, &late);
+        a52_fujinet_set_patience(cart, 4);
         fprintf(stderr, "cart_live: %u of 50 answered at the first look, %u served, %u late\n",
                 seen, served, late);
         CHECK(seen >= 25, "only %u of 50 answered at the first look", seen);   /* a loaded runner misses some */

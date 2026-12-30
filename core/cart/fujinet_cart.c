@@ -71,6 +71,7 @@ struct a52_fujinet {
      * `patience` is what this transaction and this frame still have of it. */
     pthread_cond_t idlecv;
     atomic_bool busy;           /* hotspots queued or being served */
+    int64_t patience_ns;        /* what each transaction gets of it */
     int64_t patience, frame_patience;       /* ns; the emulation thread's */
     unsigned frame, began;      /* frames, and the one this work began in */
     atomic_uint served, late;   /* mailbox work, and how much of it ran into another frame */
@@ -92,9 +93,9 @@ static a52_fujinet_t *s_cart = NULL;
 /* set on the worker thread: its pokes queue for the emulation thread */
 static _Thread_local bool t_on_worker = false;
 
-/* The most a poll waits for the worker, per transaction (ns); a frame's polls
- * together wait half as much again. */
-#define PATIENCE_NS 4000000
+/* The most a poll waits for the worker, per transaction (ms), unless set; a
+ * frame's polls together wait half as much again. */
+#define PATIENCE_MS 4
 
 static void sleep_ms(unsigned ms)
 {
@@ -110,10 +111,15 @@ static int64_t now_ns(void)
 }
 
 /* A condition variable waited on for a length of time, whatever the wall clock
- * does. macOS cannot give one the monotonic clock; it waits for a length. */
+ * does. macOS and Windows cannot give one the monotonic clock; they wait for a
+ * length. */
+#if defined(__APPLE__) || defined(_WIN32)
+#define COND_WAITS_LENGTH 1
+#endif
+
 static void cond_init_mono(pthread_cond_t *cv)
 {
-#ifdef __APPLE__
+#ifdef COND_WAITS_LENGTH
     pthread_cond_init(cv, NULL);
 #else
     pthread_condattr_t mono;
@@ -128,7 +134,7 @@ static void cond_init_mono(pthread_cond_t *cv)
 /* Until signalled or `end` (now_ns() time); 0 when signalled. */
 static int cond_wait_until(pthread_cond_t *cv, pthread_mutex_t *m, int64_t end)
 {
-#ifdef __APPLE__
+#ifdef COND_WAITS_LENGTH
     const int64_t left = end - now_ns();
     const struct timespec ts = { (time_t)(left / 1000000000), (long)(left % 1000000000) };
 
@@ -478,6 +484,11 @@ static void note_done(a52_fujinet_t *c)
     c->began = 0;
 }
 
+void a52_fujinet_set_patience(a52_fujinet_t *c, unsigned ms)
+{
+    c->patience_ns = (int64_t)ms * 1000000;
+}
+
 void a52_fujinet_timing(a52_fujinet_t *c, unsigned *served, unsigned *late)
 {
     *served = c ? atomic_exchange(&c->served, 0) : 0;
@@ -498,7 +509,7 @@ static void hotspot(a52_fujinet_t *c, uint16_t a)
             c->hq[c->qhead] = a;
             c->qhead = next;
             if (!atomic_load(&c->busy)) {
-                c->patience = PATIENCE_NS;
+                c->patience = c->patience_ns;
                 c->began = c->frame;
                 atomic_store(&c->busy, true);
             }
@@ -604,6 +615,7 @@ a52_fujinet_t *a52_fujinet_create(void)
     pthread_cond_init(&c->qcv, NULL);
     cond_init_mono(&c->idlecv);
     c->frame = 1;
+    a52_fujinet_set_patience(c, PATIENCE_MS);
     pthread_mutex_init(&c->pklock, NULL);
     s_cart = c;
     return c;
@@ -937,7 +949,7 @@ void a52_fujinet_frame(a52_fujinet_t *c)
         drain_pokes(c);
         if (++c->frame == 0)
             c->frame = 1;
-        c->frame_patience = PATIENCE_NS * 3 / 2;
+        c->frame_patience = c->patience_ns * 3 / 2;
     }
 }
 
