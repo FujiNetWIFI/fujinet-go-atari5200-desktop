@@ -73,6 +73,9 @@ void     a52_fujinet_copy_window(a52_fujinet_t *c, uint8_t dst[0x8000]);
 
 /* Once a frame: bring what the mailbox worker published into the view. */
 void a52_fujinet_frame(a52_fujinet_t *c);
+/* Since the last call: mailbox work done, and how much of it the console saw
+ * done only in a later frame than it began. */
+void a52_fujinet_timing(a52_fujinet_t *c, unsigned *served, unsigned *late);
 
 /* ---- planning, for the session (no cart needed) ---- */
 /* 1 if `image` can run on the cartridge: *claims set when it carries the FUJI

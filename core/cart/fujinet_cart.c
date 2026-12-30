@@ -65,6 +65,15 @@ struct a52_fujinet {
     uint16_t hq[QUEUE_SIZE];
     unsigned qhead, qtail;
     atomic_bool stop;
+    /* The console runs a frame's work in a burst far shorter than the frame, so
+     * a reply that a real cartridge would have inside the frame comes after it.
+     * A poll for one waits here, in real time that costs the console none:
+     * `patience` is what this transaction and this frame still have of it. */
+    pthread_cond_t idlecv;
+    atomic_bool busy;           /* hotspots queued or being served */
+    int64_t patience, frame_patience;       /* ns; the emulation thread's */
+    unsigned frame, began;      /* frames, and the one this work began in */
+    atomic_uint served, late;   /* mailbox work, and how much of it ran into another frame */
     pthread_mutex_t pklock;
     uint16_t pk_addr[MAX_POKES];
     uint8_t pk_data[MAX_POKES];
@@ -83,10 +92,52 @@ static a52_fujinet_t *s_cart = NULL;
 /* set on the worker thread: its pokes queue for the emulation thread */
 static _Thread_local bool t_on_worker = false;
 
+/* The most a poll waits for the worker, per transaction (ns); a frame's polls
+ * together wait half as much again. */
+#define PATIENCE_NS 4000000
+
 static void sleep_ms(unsigned ms)
 {
     struct timespec ts = { (time_t)(ms / 1000), (long)(ms % 1000) * 1000000L };
     nanosleep(&ts, NULL);
+}
+
+static int64_t now_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
+/* A condition variable waited on for a length of time, whatever the wall clock
+ * does. macOS cannot give one the monotonic clock; it waits for a length. */
+static void cond_init_mono(pthread_cond_t *cv)
+{
+#ifdef __APPLE__
+    pthread_cond_init(cv, NULL);
+#else
+    pthread_condattr_t mono;
+
+    pthread_condattr_init(&mono);
+    pthread_condattr_setclock(&mono, CLOCK_MONOTONIC);
+    pthread_cond_init(cv, &mono);
+    pthread_condattr_destroy(&mono);
+#endif
+}
+
+/* Until signalled or `end` (now_ns() time); 0 when signalled. */
+static int cond_wait_until(pthread_cond_t *cv, pthread_mutex_t *m, int64_t end)
+{
+#ifdef __APPLE__
+    const int64_t left = end - now_ns();
+    const struct timespec ts = { (time_t)(left / 1000000000), (long)(left % 1000000000) };
+
+    return left > 0 ? pthread_cond_timedwait_relative_np(cv, m, &ts) : 1;
+#else
+    const struct timespec ts = { (time_t)(end / 1000000000), (long)(end % 1000000000) };
+
+    return pthread_cond_timedwait(cv, m, &ts);
+#endif
 }
 
 static uint64_t now_ms(void)
@@ -398,6 +449,41 @@ static void service(a52_fujinet_t *c, uint16_t a)
     poke(c, FN_R_MAPPER, kind);
 }
 
+/* The console looks whether its work is done, and it is not: see `patience`. */
+static void await_worker(a52_fujinet_t *c)
+{
+    const int64_t begin = now_ns();
+    const int64_t most = c->patience < c->frame_patience ? c->patience : c->frame_patience;
+    const int64_t end = begin + most;
+    int64_t took;
+
+    pthread_mutex_lock(&c->qlock);
+    while (atomic_load(&c->busy) && !atomic_load(&c->stop))
+        if (cond_wait_until(&c->idlecv, &c->qlock, end) != 0)
+            break;
+    pthread_mutex_unlock(&c->qlock);
+    took = now_ns() - begin;
+    c->patience -= took;
+    c->frame_patience -= took;
+}
+
+/* The console sees the work done. */
+static void note_done(a52_fujinet_t *c)
+{
+    if (!c->began)
+        return;
+    atomic_fetch_add(&c->served, 1);
+    if (c->began != c->frame)
+        atomic_fetch_add(&c->late, 1);
+    c->began = 0;
+}
+
+void a52_fujinet_timing(a52_fujinet_t *c, unsigned *served, unsigned *late)
+{
+    *served = c ? atomic_exchange(&c->served, 0) : 0;
+    *late = c ? atomic_exchange(&c->late, 0) : 0;
+}
+
 static void hotspot(a52_fujinet_t *c, uint16_t a)
 {
     if (!c->async) {
@@ -411,6 +497,11 @@ static void hotspot(a52_fujinet_t *c, uint16_t a)
         if (next != c->qtail) {
             c->hq[c->qhead] = a;
             c->qhead = next;
+            if (!atomic_load(&c->busy)) {
+                c->patience = PATIENCE_NS;
+                c->began = c->frame;
+                atomic_store(&c->busy, true);
+            }
         }
     }
     pthread_cond_signal(&c->qcv);
@@ -426,6 +517,10 @@ static void *worker_main(void *arg)
         uint16_t a;
 
         pthread_mutex_lock(&c->qlock);
+        if (c->qhead == c->qtail) {
+            atomic_store(&c->busy, false);
+            pthread_cond_signal(&c->idlecv);
+        }
         while (c->qhead == c->qtail && !atomic_load(&c->stop))
             pthread_cond_wait(&c->qcv, &c->qlock);
         if (atomic_load(&c->stop)) {
@@ -444,6 +539,8 @@ static void worker_start(a52_fujinet_t *c)
 {
     atomic_store(&c->stop, false);
     c->qhead = c->qtail = 0;
+    atomic_store(&c->busy, false);
+    c->began = 0;
     c->worker_running = false;
     if (!c->async)
         return;
@@ -505,6 +602,8 @@ a52_fujinet_t *a52_fujinet_create(void)
     pthread_mutex_init(&c->loadlock, NULL);
     pthread_mutex_init(&c->qlock, NULL);
     pthread_cond_init(&c->qcv, NULL);
+    cond_init_mono(&c->idlecv);
+    c->frame = 1;
     pthread_mutex_init(&c->pklock, NULL);
     s_cart = c;
     return c;
@@ -522,6 +621,7 @@ void a52_fujinet_destroy(a52_fujinet_t *c)
     pthread_mutex_destroy(&c->loadlock);
     pthread_mutex_destroy(&c->qlock);
     pthread_cond_destroy(&c->qcv);
+    pthread_cond_destroy(&c->idlecv);
     pthread_mutex_destroy(&c->pklock);
     free(c);
 }
@@ -788,8 +888,17 @@ uint8_t a52_fujinet_read(a52_fujinet_t *c, uint16_t addr, int no_side_effects)
     if (!c || !c->powered || addr < FN_WINDOW_BASE || addr >= FN_WINDOW_BASE + FN_WINDOW_SIZE)
         return 0xff;
     off = (uint32_t)(addr - FN_WINDOW_BASE);
-    if (c->async)
+    if (c->async) {
+        const uint32_t reg = off - FN_ARENA_OFF;
+
+        if (!no_side_effects && c->mailbox_mode && (reg == FN_R_ACKSEQ || reg == FN_R_SLICE_ECHO)) {
+            if (atomic_load(&c->busy) && c->patience > 0 && c->frame_patience > 0)
+                await_worker(c);
+            if (!atomic_load(&c->busy))
+                note_done(c);
+        }
         drain_pokes(c);
+    }
     data = a52_serve(c->view, off);
     if (!no_side_effects)
         access_cycle(c, off);
@@ -824,8 +933,12 @@ void a52_fujinet_copy_window(a52_fujinet_t *c, uint8_t dst[0x8000])
 
 void a52_fujinet_frame(a52_fujinet_t *c)
 {
-    if (c && c->async)
+    if (c && c->async) {
         drain_pokes(c);
+        if (++c->frame == 0)
+            c->frame = 1;
+        c->frame_patience = PATIENCE_NS * 3 / 2;
+    }
 }
 
 /*-------------------------------------------------
